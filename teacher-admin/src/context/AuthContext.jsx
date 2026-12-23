@@ -1,24 +1,42 @@
-
 import {
   createContext,
   useContext,
   useEffect,
   useState,
+  useCallback,
 } from "react";
 
 import { supabase } from "../services/supabase";
 
 const AuthContext = createContext(null);
 
+// All available admin permissions
+export const ALL_PERMISSIONS = [
+  "dashboard.view",
+  "faculty.manage",
+  "academic.manage",
+  "subjects.manage",
+  "admins.manage",
+  "reports.view",
+  "settings.manage",
+  "logs.view",
+];
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [permissions, setPermissions] = useState({});
   const [loading, setLoading] = useState(true);
 
-  const loadProfile = async (authUser) => {
+  // ========================================
+  // LOAD PROFILE AND PERMISSIONS
+  // ========================================
+
+  const loadProfile = useCallback(async (authUser) => {
     if (!authUser) {
       setUser(null);
       setProfile(null);
+      setPermissions({});
       return;
     }
 
@@ -29,8 +47,12 @@ export const AuthProvider = ({ children }) => {
       .maybeSingle();
 
     if (error || !data) {
+      console.error("Profile loading error:", error);
+
       setUser(null);
       setProfile(null);
+      setPermissions({});
+
       await supabase.auth.signOut();
       return;
     }
@@ -40,28 +62,69 @@ export const AuthProvider = ({ children }) => {
     if (!isAdmin || data.account_status !== "active") {
       setUser(null);
       setProfile(null);
+      setPermissions({});
+
       await supabase.auth.signOut();
       return;
     }
 
+    let userPermissions = {};
+
+    // Super Admin gets all permissions.
+    if (data.role === "super_admin") {
+      ALL_PERMISSIONS.forEach((permission) => {
+        userPermissions[permission] = true;
+      });
+    }
+
+    // Sub Admin gets only assigned permissions.
+    if (data.role === "sub_admin") {
+      const { data: permissionData, error: permissionError } = await supabase
+        .from("admin_permissions")
+        .select("permission_key, granted")
+        .eq("admin_id", authUser.id);
+
+      if (permissionError) {
+        console.error("Permission loading error:", permissionError);
+
+        userPermissions = {};
+      } else {
+        (permissionData || []).forEach((item) => {
+          userPermissions[item.permission_key] = item.granted === true;
+        });
+      }
+    }
+
     setUser(authUser);
     setProfile(data);
-  };
+    setPermissions(userPermissions);
+  }, []);
+
+  // ========================================
+  // INITIALIZE AUTHENTICATION
+  // ========================================
 
   useEffect(() => {
     let mounted = true;
 
     const initialize = async () => {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
+      try {
+        const {
+          data: { session },
+          error,
+        } = await supabase.auth.getSession();
 
-      if (mounted) {
-        await loadProfile(session?.user ?? null);
-      }
+        if (error) throw error;
 
-      if (mounted) {
-        setLoading(false);
+        if (mounted) {
+          await loadProfile(session?.user ?? null);
+        }
+      } catch (error) {
+        console.error("Authentication initialization error:", error);
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
       }
     };
 
@@ -69,199 +132,53 @@ export const AuthProvider = ({ children }) => {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      // Defer Supabase queries outside the auth callback.
+      Promise.resolve().then(async () => {
         if (!mounted) return;
 
-        await loadProfile(session?.user ?? null);
+        setLoading(true);
 
-        if (mounted) {
-          setLoading(false);
+        try {
+          await loadProfile(session?.user ?? null);
+        } finally {
+          if (mounted) {
+            setLoading(false);
+          }
         }
-      }
-    );
+      });
+    });
 
     return () => {
       mounted = false;
       subscription.unsubscribe();
     };
-  }, []);
+  }, [loadProfile]);
 
-  const logout = async () => {
-    const { error } = await supabase.auth.signOut();
-
-    if (error) throw error;
-
-    setUser(null);
-    setProfile(null);
-  };
-
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        profile,
-        loading,
-        logout,
-        isAuthenticated: !!user && !!profile,
-        isSuperAdmin: profile?.role === "super_admin",
-        isSubAdmin: profile?.role === "sub_admin",
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
-  );
-};
-
-export const useAuth = () => {
-  const context = useContext(AuthContext);
-
-  if (!context) {
-    throw new Error("useAuth must be used inside AuthProvider");
-  }
-
-  return context;
-  
-};
-
-
-
-import React, {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-  useCallback,
-} from "react";
-
-import { supabase } from "../supabaseClient";
-
-const AuthContext = createContext(null);
-
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [profile, setProfile] = useState(null);
-  const [permissions, setPermissions] = useState({});
-  const [loading, setLoading] = useState(true);
-
-  const loadUserData = useCallback(async (authUser) => {
-    if (!authUser) {
-      setUser(null);
-      setProfile(null);
-      setPermissions({});
-      return;
-    }
-
-    setUser(authUser);
-
-    try {
-      const { data: profileData, error: profileError } =
-        await supabase
-          .from("profiles")
-          .select("*")
-          .eq("id", authUser.id)
-          .single();
-
-      if (profileError) throw profileError;
-
-      if (profileData.account_status !== "active") {
-        await supabase.auth.signOut();
-        setUser(null);
-        setProfile(null);
-        setPermissions({});
-        throw new Error("Your account is inactive.");
-      }
-
-      let userPermissions = {};
-
-      if (profileData.role === "super_admin") {
-        userPermissions = {
-          "dashboard.view": true,
-          "faculty.manage": true,
-          "academic.manage": true,
-          "subjects.manage": true,
-          "reports.view": true,
-          "admins.manage": true,
-        };
-      } else if (profileData.role === "sub_admin") {
-        const { data, error } = await supabase
-          .from("admin_permissions")
-          .select("permission_key, granted")
-          .eq("admin_id", authUser.id);
-
-        if (error) throw error;
-
-        (data || []).forEach((item) => {
-          userPermissions[item.permission_key] =
-            item.granted === true;
-        });
-      }
-
-      setProfile(profileData);
-      setPermissions(userPermissions);
-    } catch (error) {
-      console.error("Load User Data Error:", error);
-      setProfile(null);
-      setPermissions({});
-    }
-  }, []);
-
-  useEffect(() => {
-    let mounted = true;
-
-    const initializeAuth = async () => {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      if (mounted) {
-        await loadUserData(session?.user || null);
-        setLoading(false);
-      }
-    };
-
-    initializeAuth();
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(
-      async (event, session) => {
-        if (!mounted) return;
-
-        if (event === "SIGNED_OUT") {
-          setUser(null);
-          setProfile(null);
-          setPermissions({});
-          setLoading(false);
-          return;
-        }
-
-        if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
-          setLoading(true);
-          await loadUserData(session?.user || null);
-          setLoading(false);
-        }
-      }
-    );
-
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
-  }, [loadUserData]);
+  // ========================================
+  // LOGIN
+  // ========================================
 
   const login = async (email, password) => {
     const { data, error } = await supabase.auth.signInWithPassword({
-      email,
+      email: email.trim().toLowerCase(),
       password,
     });
 
     if (error) throw error;
 
-    await loadUserData(data.user);
+    await loadProfile(data.user);
+
+    if (!data.user) {
+      throw new Error("Unable to authenticate user.");
+    }
 
     return data;
   };
+
+  // ========================================
+  // LOGOUT
+  // ========================================
 
   const logout = async () => {
     const { error } = await supabase.auth.signOut();
@@ -273,32 +190,58 @@ export const AuthProvider = ({ children }) => {
     setPermissions({});
   };
 
+  // ========================================
+  // CHECK PERMISSION
+  // ========================================
+
   const hasPermission = (permissionKey) => {
-    if (profile?.role === "super_admin") return true;
+    if (profile?.role === "super_admin") {
+      return true;
+    }
+
+    if (profile?.role !== "sub_admin") {
+      return false;
+    }
 
     return permissions[permissionKey] === true;
   };
+
+  // ========================================
+  // REFRESH PERMISSIONS
+  // ========================================
+
+  const refreshPermissions = async () => {
+    if (!user) return;
+
+    await loadProfile(user);
+  };
+
+  // ========================================
+  // CONTEXT VALUE
+  // ========================================
 
   const value = {
     user,
     profile,
     permissions,
     loading,
+
     login,
     logout,
     hasPermission,
+    refreshPermissions,
+
+    isAuthenticated: Boolean(user && profile),
     isSuperAdmin: profile?.role === "super_admin",
     isSubAdmin: profile?.role === "sub_admin",
-    isFaculty: profile?.role === "faculty",
-    isAuthenticated: Boolean(user && profile),
   };
 
-  return (
-    <AuthContext.Provider value={value}>
-      {!loading && children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
+
+// ========================================
+// CUSTOM AUTH HOOK
+// ========================================
 
 export const useAuth = () => {
   const context = useContext(AuthContext);

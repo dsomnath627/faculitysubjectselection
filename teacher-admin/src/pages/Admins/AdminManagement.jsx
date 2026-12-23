@@ -14,6 +14,8 @@ import {
   Save,
   Settings,
   Lock,
+  CheckSquare,
+  Square,
 } from "lucide-react";
 
 import toast from "react-hot-toast";
@@ -27,13 +29,27 @@ import {
   createAdmin,
 } from "../../services/adminService";
 
-// Permission keys must match your Supabase RLS policies.
+// ========================================
+// PERMISSION CONFIGURATION
+// Keys must match AuthContext and Sidebar.
+// ========================================
+
 const permissionGroups = [
+  {
+    title: "Dashboard",
+    items: [
+      {
+        key: "dashboard.view",
+        label: "View Dashboard",
+        description: "Access the administration dashboard.",
+      },
+    ],
+  },
   {
     title: "Faculty Management",
     items: [
       {
-        key: "manage_faculty",
+        key: "faculty.manage",
         label: "Manage Faculty",
         description: "View and manage faculty accounts.",
       },
@@ -43,14 +59,9 @@ const permissionGroups = [
     title: "Academic Management",
     items: [
       {
-        key: "manage_academic_sessions",
-        label: "Manage Academic Sessions",
-        description: "Create and update academic sessions.",
-      },
-      {
-        key: "manage_semesters",
-        label: "Manage Semesters",
-        description: "Create and update semesters.",
+        key: "academic.manage",
+        label: "Manage Academic Sessions and Semesters",
+        description: "Create and update academic sessions and semesters.",
       },
     ],
   },
@@ -58,43 +69,57 @@ const permissionGroups = [
     title: "Subject Management",
     items: [
       {
-        key: "manage_theory_subjects",
-        label: "Manage Theory Subjects",
-        description: "Manage theory subject information.",
-      },
-      {
-        key: "manage_practical_subjects",
-        label: "Manage Practical Subjects",
-        description: "Manage practical subject information.",
+        key: "subjects.manage",
+        label: "Manage Subjects",
+        description: "Create, edit and manage theory and practical subjects.",
       },
     ],
   },
   {
-    title: "Reports and Settings",
+    title: "Admin Management",
     items: [
       {
-        key: "view_reports",
-        label: "View Reports",
-        description: "Access subject selection reports.",
+        key: "admins.manage",
+        label: "Manage Administrators",
+        description: "Access administrator management and permissions.",
       },
+    ],
+  },
+  {
+    title: "Reports",
+    items: [
       {
-        key: "manage_visibility",
-        label: "Manage Portal Visibility",
-        description: "Control portal visibility.",
+        key: "reports.view",
+        label: "View Subject Reports",
+        description: "Access faculty subject selection reports.",
       },
+    ],
+  },
+  {
+    title: "Portal Settings",
+    items: [
       {
-        key: "view_activity_logs",
+        key: "settings.manage",
+        label: "Manage Portal Settings",
+        description: "Manage portal configuration and visibility.",
+      },
+    ],
+  },
+  {
+    title: "Activity Logs",
+    items: [
+      {
+        key: "logs.view",
         label: "View Activity Logs",
-        description: "View administrative activity logs.",
-      },
-      {
-        key: "manage_settings",
-        label: "Manage Settings",
-        description: "Manage portal settings.",
+        description: "View administrative activity records.",
       },
     ],
   },
 ];
+
+const allPermissionKeys = permissionGroups.flatMap((group) =>
+  group.items.map((item) => item.key),
+);
 
 const emptyForm = {
   full_name: "",
@@ -129,14 +154,14 @@ function AdminManagement() {
   const [createForm, setCreateForm] = useState(emptyCreateForm);
   const [permissions, setPermissions] = useState({});
 
+  // ========================================
   // LOAD ADMINS
+  // ========================================
 
   const loadAdmins = async () => {
     try {
       setLoading(true);
-
       const data = await getAdminMembers();
-
       setAdmins(data || []);
     } catch (error) {
       console.error("Load Admin Error:", error);
@@ -150,7 +175,9 @@ function AdminManagement() {
     loadAdmins();
   }, []);
 
+  // ========================================
   // STATISTICS
+  // ========================================
 
   const superAdmins = admins.filter(
     (admin) => admin.role === "super_admin",
@@ -162,7 +189,9 @@ function AdminManagement() {
     (admin) => admin.account_status === "active",
   ).length;
 
+  // ========================================
   // SEARCH AND FILTER
+  // ========================================
 
   const filteredAdmins = useMemo(() => {
     const query = search.toLowerCase().trim();
@@ -181,7 +210,9 @@ function AdminManagement() {
     });
   }, [admins, search, statusFilter]);
 
+  // ========================================
   // CREATE SUB ADMIN
+  // ========================================
 
   const openCreateModal = () => {
     setCreateForm(emptyCreateForm);
@@ -227,7 +258,9 @@ function AdminManagement() {
     }
   };
 
+  // ========================================
   // EDIT ADMIN
+  // ========================================
 
   const openEditModal = (admin) => {
     setSelectedAdmin(admin);
@@ -266,7 +299,9 @@ function AdminManagement() {
     }
   };
 
+  // ========================================
   // ACTIVATE / DEACTIVATE
+  // ========================================
 
   const toggleStatus = async (admin) => {
     if (admin.role === "super_admin") {
@@ -301,7 +336,9 @@ function AdminManagement() {
     }
   };
 
-  // PERMISSIONS
+  // ========================================
+  // PERMISSION MANAGEMENT
+  // ========================================
 
   const openPermissionModal = async (admin) => {
     if (admin.role === "super_admin") {
@@ -316,14 +353,14 @@ function AdminManagement() {
 
       const permissionState = {};
 
-      permissionGroups.forEach((group) => {
-        group.items.forEach((item) => {
-          permissionState[item.key] = false;
-        });
+      allPermissionKeys.forEach((key) => {
+        permissionState[key] = false;
       });
 
       existing.forEach((item) => {
-        permissionState[item.permission_key] = item.granted === true;
+        if (allPermissionKeys.includes(item.permission_key)) {
+          permissionState[item.permission_key] = item.granted === true;
+        }
       });
 
       setPermissions(permissionState);
@@ -340,6 +377,30 @@ function AdminManagement() {
       [key]: !previous[key],
     }));
   };
+
+  const selectAllPermissions = () => {
+    const updated = {};
+
+    allPermissionKeys.forEach((key) => {
+      updated[key] = true;
+    });
+
+    setPermissions(updated);
+  };
+
+  const clearAllPermissions = () => {
+    const updated = {};
+
+    allPermissionKeys.forEach((key) => {
+      updated[key] = false;
+    });
+
+    setPermissions(updated);
+  };
+
+  const enabledPermissionCount = allPermissionKeys.filter(
+    (key) => permissions[key] === true,
+  ).length;
 
   const handleSavePermissions = async () => {
     if (!selectedAdmin || saving) return;
@@ -361,7 +422,9 @@ function AdminManagement() {
     }
   };
 
+  // ========================================
   // REUSABLE FORM FIELDS
+  // ========================================
 
   const renderFields = (values, setValues, fields) =>
     fields.map(([key, label]) => (
@@ -394,7 +457,9 @@ function AdminManagement() {
 
   const editFields = adminFields.filter(([key]) => key !== "email");
 
+  // ========================================
   // RENDER
+  // ========================================
 
   return (
     <div className="admin-management-page">
@@ -540,7 +605,6 @@ function AdminManagement() {
                     </td>
 
                     <td>{admin.employee_id || "—"}</td>
-
                     <td>{admin.department || "—"}</td>
 
                     <td>
@@ -565,7 +629,7 @@ function AdminManagement() {
 
                     <td>
                       <div className="semester-actions">
-                        {admin.role === "sub_admin" && (
+                        {admin.role === "sub_admin" ? (
                           <>
                             <button
                               type="button"
@@ -603,9 +667,7 @@ function AdminManagement() {
                               )}
                             </button>
                           </>
-                        )}
-
-                        {admin.role === "super_admin" && (
+                        ) : (
                           <span className="admin-protected-label">
                             <Lock size={13} />
                             Protected
@@ -739,6 +801,39 @@ function AdminManagement() {
             </div>
 
             <div className="admin-permission-content">
+              {/* PERMISSION SUMMARY */}
+
+              <div className="permission-summary">
+                <div>
+                  <strong>
+                    {enabledPermissionCount} / {allPermissionKeys.length}
+                  </strong>
+                  <small>Permissions enabled</small>
+                </div>
+
+                <div className="permission-bulk-actions">
+                  <button
+                    type="button"
+                    onClick={selectAllPermissions}
+                    disabled={saving}
+                  >
+                    <CheckSquare size={15} />
+                    Select All
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={clearAllPermissions}
+                    disabled={saving}
+                  >
+                    <Square size={15} />
+                    Clear All
+                  </button>
+                </div>
+              </div>
+
+              {/* PERMISSION GROUPS */}
+
               {permissionGroups.map((group) => (
                 <div className="admin-permission-group" key={group.title}>
                   <h4>{group.title}</h4>

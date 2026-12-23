@@ -1,3 +1,4 @@
+
 import { supabase } from "./supabase";
 
 // ========================================
@@ -7,8 +8,7 @@ import { supabase } from "./supabase";
 export const getAdminMembers = async () => {
   const { data, error } = await supabase
     .from("profiles")
-    .select(
-      `
+    .select(`
       id,
       full_name,
       email,
@@ -18,8 +18,7 @@ export const getAdminMembers = async () => {
       role,
       account_status,
       created_at
-    `,
-    )
+    `)
     .in("role", ["super_admin", "sub_admin"])
     .order("created_at", { ascending: false });
 
@@ -38,7 +37,10 @@ export const getAdminPermissions = async (adminId) => {
     .select("permission_key, granted")
     .eq("admin_id", adminId);
 
-  if (error) throw error;
+  if (error) {
+    console.error("Get Admin Permissions Error:", error);
+    throw error;
+  }
 
   return data || [];
 };
@@ -92,96 +94,10 @@ export const updateAdminStatus = async (adminId, status) => {
 // SAVE ADMIN PERMISSIONS
 // ========================================
 
-export const saveAdminPermissions = async (adminId, permissions) => {
-  const rows = Object.entries(permissions).map(([permission_key, granted]) => ({
-    admin_id: adminId,
-    permission_key,
-    granted: Boolean(granted),
-  }));
-
-  const { error } = await supabase.from("admin_permissions").upsert(rows, {
-    onConflict: "admin_id,permission_key",
-  });
-
-  if (error) throw error;
-
-  return true;
-};
-
-// export const createAdmin = async (payload) => {
-//   const { data, error } = await supabase.functions.invoke("create-admin", {
-//     body: {
-//       full_name: payload.full_name.trim(),
-//       email: payload.email.trim().toLowerCase(),
-//       employee_id: payload.employee_id.trim(),
-//       department: payload.department.trim(),
-//       designation: payload.designation.trim(),
-//     },
-//   });
-
-//   if (error) {
-//     throw new Error(
-//       data?.error || error.message || "Unable to create Sub Admin.",
-//     );
-//   }
-
-//   if (!data?.success) {
-//     throw new Error(data?.error || "Sub Admin creation failed.");
-//   }
-
-//   return data;
-// };
-
-export const createAdmin = async (payload) => {
-  const { data, error } = await supabase.functions.invoke("create-admin", {
-    body: {
-      full_name: payload.full_name.trim(),
-      email: payload.email.trim().toLowerCase(),
-      employee_id: payload.employee_id.trim(),
-      department: payload.department.trim(),
-      designation: payload.designation.trim(),
-    },
-  });
-
-  if (error) {
-    let errorMessage = error.message || "Unable to create Sub Admin.";
-
-    // Read the actual response returned by the Edge Function.
-    if (error.context instanceof Response) {
-      try {
-        const responseData = await error.context.clone().json();
-        errorMessage = responseData.error || errorMessage;
-      } catch {
-        // Keep the original error message.
-      }
-    }
-
-    console.error("Create Admin Function Error:", error);
-    throw new Error(errorMessage);
-  }
-
-  if (!data?.success) {
-    throw new Error(data?.error || "Sub Admin creation failed.");
-  }
-
-  return data;
-};
-
-export const getAdminPermissions = async (adminId) => {
-  const { data, error } = await supabase
-    .from("admin_permissions")
-    .select("permission_key, granted")
-    .eq("admin_id", adminId);
-
-  if (error) {
-    console.error("Get Admin Permissions Error:", error);
-    throw error;
-  }
-
-  return data || [];
-};
-
-export const saveAdminPermissions = async (adminId, permissions) => {
+export const saveAdminPermissions = async (
+  adminId,
+  permissions
+) => {
   const rows = Object.entries(permissions).map(
     ([permission_key, granted]) => ({
       admin_id: adminId,
@@ -189,6 +105,10 @@ export const saveAdminPermissions = async (adminId, permissions) => {
       granted: Boolean(granted),
     })
   );
+
+  if (rows.length === 0) {
+    return true;
+  }
 
   const { error } = await supabase
     .from("admin_permissions")
@@ -202,4 +122,48 @@ export const saveAdminPermissions = async (adminId, permissions) => {
   }
 
   return true;
+};
+
+// ========================================
+// CREATE SUB ADMIN
+// ========================================
+
+export const createAdmin = async (payload) => {
+  const { data, error } = await supabase.functions.invoke(
+    "create-admin",
+    {
+      body: {
+        full_name: payload.full_name.trim(),
+        email: payload.email.trim().toLowerCase(),
+        employee_id: payload.employee_id.trim(),
+        department: payload.department.trim(),
+        designation: payload.designation.trim(),
+      },
+    }
+  );
+
+  if (error) {
+    let errorMessage =
+      error.message || "Unable to create Sub Admin.";
+
+    if (error.context instanceof Response) {
+      try {
+        const responseData = await error.context.clone().json();
+        errorMessage = responseData.error || errorMessage;
+      } catch {
+        // Retain original error.
+      }
+    }
+
+    console.error("Create Admin Function Error:", error);
+    throw new Error(errorMessage);
+  }
+
+  if (!data?.success) {
+    throw new Error(
+      data?.error || "Sub Admin creation failed."
+    );
+  }
+
+  return data;
 };

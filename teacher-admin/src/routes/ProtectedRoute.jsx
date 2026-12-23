@@ -1,10 +1,12 @@
-
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
-const ProtectedRoute = () => {
-  const { loading, isAuthenticated } = useAuth();
+const ProtectedRoute = ({ permission }) => {
+  const { loading, isAuthenticated, hasPermission } = useAuth();
 
+  const location = useLocation();
+
+  // Authentication loading
   if (loading) {
     return (
       <div className="auth-loading">
@@ -14,8 +16,14 @@ const ProtectedRoute = () => {
     );
   }
 
+  // Check authentication
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" replace state={{ from: location }} />;
+  }
+
+  // Check permission
+  if (permission && !hasPermission(permission)) {
+    return <Navigate to="/unauthorized" replace />;
   }
 
   return <Outlet />;

@@ -1,5 +1,5 @@
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -14,6 +14,8 @@ import SemesterManagement from "./pages/Academic/SemesterManagement";
 import SubjectManagement from "./pages/Academic/SubjectManagement";
 import FacultyManagement from "./pages/Faculty/FacultyManagement";
 import AdminManagement from "./pages/Admins/AdminManagement";
+import Unauthorized from "./pages/Unauthorized";
+import ActivityLogs from "./pages/ActivityLogs";
 
 const PublicHome = () => {
   const { loading, isAuthenticated } = useAuth();
@@ -22,7 +24,12 @@ const PublicHome = () => {
     return <div className="auth-loading">Loading...</div>;
   }
 
-  return <Navigate to={isAuthenticated ? "/dashboard" : "/login"} replace />;
+  return (
+    <Navigate
+      to={isAuthenticated ? "/dashboard" : "/login"}
+      replace
+    />
+  );
 };
 
 function App() {
@@ -39,14 +46,13 @@ function App() {
           {/* Protected Admin Routes */}
           <Route element={<ProtectedRoute />}>
             <Route element={<AdminLayout />}>
+
               <Route path="/dashboard" element={<Dashboard />} />
 
               <Route path="/faculty" element={<FacultyManagement />} />
 
-              {/* Academic Management */}
               <Route path="/academic" element={<AcademicSessions />} />
 
-              {/* Semester Management */}
               <Route
                 path="/academic/semesters"
                 element={<SemesterManagement />}
@@ -54,10 +60,9 @@ function App() {
 
               <Route path="/subjects" element={<SubjectManagement />} />
 
-              <Route
-                path="/admins"
-                element={<AdminManagement />}
-              />
+              <Route path="/admins" element={<AdminManagement />} />
+
+              <Route path="/unauthorized" element={<Unauthorized />} />
 
               <Route
                 path="/reports"
@@ -77,23 +82,27 @@ function App() {
                 }
               />
 
-              <Route
-                path="/activity-logs"
-                element={
-                  <div className="coming-soon">Activity Logs – Coming Soon</div>
-                }
-              />
+              {/* Activity Logs Permission Route */}
+              <Route element={<ProtectedRoute permission="logs.view" />}>
+                <Route
+                  path="/activity-logs"
+                  element={<ActivityLogs />}
+                />
+              </Route>
 
               <Route
                 path="/settings"
                 element={
-                  <div className="coming-soon">Settings – Coming Soon</div>
+                  <div className="coming-soon">
+                    Settings – Coming Soon
+                  </div>
                 }
               />
+
             </Route>
           </Route>
 
-          {/* Fallback Route */}
+          {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>
